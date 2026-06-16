@@ -1,0 +1,106 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum InvoiceStatus {
+  RPS        // Recibo Provisório de Serviços (Before final sync)
+  EMITTED    // Autorizada / Emitida
+  CANCELLED  // Cancelada
+  ERROR      // Erro de processamento/rejeição SEFAZ
+}
+
+enum TaxRegime {
+  IMUNE      
+  ISENTO     
+  SIMPLES    
+  NORMAL     
+}
+
+model Entity {
+  id           String     @id @default(uuid())
+  cnpjCpf      String     @unique @map("cnpj_cpf")
+  ie           String?    @map("inscricao_estadual")
+  im           String?    @map("inscricao_municipal")
+  name         String
+  tradeName    String?    @map("nome_fantasia")
+  email        String
+  phone        String?
+  taxRegime    TaxRegime  @default(IMUNE) @map("regime_tributario")
+
+  street       String
+  number       String
+  complement   String?
+  neighborhood String
+  cityCode     String     @map("codigo_municipio") 
+  cityName     String     @map("nome_municipio")
+  state        String     @default("SP") 
+
+  // Relations
+  emittedInvoices  Invoice[]  @relation("Issuer")
+  receivedInvoices Invoice[]  @relation("Recipient")
+
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  @@map("entities")
+}
+
+model Invoice {
+  id             String        @id @default(uuid())
+  invoiceNumber  Int?          @map("numero_nota")
+  series         Int           @default(1) @map("serie")
+  accessKey      String?       @unique @map("chave_de_acesso") 
+  rpsNumber      Int?          @map("numero_rps") 
+  status         InvoiceStatus @default(RPS)
+  
+  issuerId       String        @map("issuer_id")
+  issuer         Entity        @relation("Issuer", fields: [issuerId], references: [id])
+  recipientId    String        @map("recipient_id")
+  recipient      Entity        @relation("Recipient", fields: [recipientId], references: [id])
+
+  totalGross     Decimal       @db.Decimal(10, 2) @map("valor_bruto")
+  totalDiscount  Decimal       @default(0.00) @db.Decimal(10, 2) @map("valor_desconto")
+  totalNet       Decimal       @db.Decimal(10, 2) @map("valor_liquido")
+  
+  taxRate        Decimal       @default(0.00) @db.Decimal(5, 2) @map("aliquota")
+  taxAmount      Decimal       @default(0.00) @db.Decimal(10, 2) @map("valor_imposto")
+
+  xmlPayload     String?       @db.Text @map("xml_envio")
+  xmlResponse    String?       @db.Text @map("xml_retorno")
+  fiscalMessage  String?       @map("mensagem_sefaz")
+
+  items          InvoiceItem[]
+
+  emittedAt      DateTime?     @map("data_emissao")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  @@index([accessKey])
+  @@index([status])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id          String   @id @default(uuid())
+  invoiceId   String   @map("invoice_id")
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  
+  description String
+  sku         String?
+  quantity    Decimal  @db.Decimal(10, 3) @map("quantidade")
+  unitPrice   Decimal  @db.Decimal(10, 2) @map("valor_unitario")
+  totalPrice  Decimal  @db.Decimal(10, 2) @map("valor_total")
+
+  @@map("invoice_items")
+}
